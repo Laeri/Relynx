@@ -12,7 +12,7 @@ use rsa::{
 };
 
 use rsa::sha2::Sha256;
-use rspc::Type;
+use specta::Type;
 use serde::{Deserialize, Serialize};
 
 const LICENSE_FILENAME: &str = "license.json";

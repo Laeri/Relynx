@@ -36,8 +36,10 @@ use serde::{Deserialize, Serialize};
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex; // Learn more about Tauri commands at https://tauri.app/v1/guides/features/command
-use tauri::{api::shell, Manager};
-use tauri::{AppHandle, ClipboardManager};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_shell::ShellExt;
 use walkdir::WalkDir;
 
 pub struct Context {
@@ -49,14 +51,16 @@ pub struct Context {
 pub static RELYNX_CONTEXT: Mutex<Context> = Mutex::new(Context { app_handle: None });
 
 #[tauri::command]
-pub fn load_workspace() -> Result<Workspace, rspc::Error> {
-    crate::config::load_workspace().map_err(Into::<rspc::Error>::into)
+#[specta::specta]
+pub fn load_workspace() -> Result<Workspace, RelynxError> {
+    crate::config::load_workspace().map_err(Into::<RelynxError>::into)
 }
 
 #[tauri::command]
-pub fn remove_collection(collection: Collection) -> Result<Workspace, rspc::Error> {
+#[specta::specta]
+pub fn remove_collection(collection: Collection) -> Result<Workspace, RelynxError> {
     let mut workspace: Workspace =
-        crate::config::load_workspace().map_err(Into::<rspc::Error>::into)?;
+        crate::config::load_workspace().map_err(Into::<RelynxError>::into)?;
 
     let position = workspace
         .collections
@@ -79,30 +83,34 @@ pub fn remove_collection(collection: Collection) -> Result<Workspace, rspc::Erro
 }
 
 #[tauri::command]
-pub fn select_directory() -> Result<Option<PathBuf>, rspc::Error> {
-    let result = tauri::api::dialog::blocking::FileDialogBuilder::default().pick_folder();
-    match result {
-        Some(folder_path) => Ok(Some(folder_path)),
-        None => Ok(None),
-    }
+#[specta::specta]
+pub fn select_directory() -> Result<Option<PathBuf>, RelynxError> {
+    let mutex = RELYNX_CONTEXT.lock().unwrap();
+    let app = mutex.app_handle.as_ref().expect("app handle initialized");
+    let result = app
+        .dialog()
+        .file()
+        .blocking_pick_folder()
+        .and_then(|p| p.into_path().ok());
+    Ok(result)
 }
 
 #[tauri::command]
-pub fn select_file(default_folder: Option<&Path>) -> Result<Option<PathBuf>, rspc::Error> {
-    let mut builder = tauri::api::dialog::blocking::FileDialogBuilder::default();
+#[specta::specta]
+pub fn select_file(default_folder: Option<PathBuf>) -> Result<Option<PathBuf>, RelynxError> {
+    let mutex = RELYNX_CONTEXT.lock().unwrap();
+    let app = mutex.app_handle.as_ref().expect("app handle initialized");
+    let mut builder = app.dialog().file();
     if let Some(default_folder) = default_folder {
         builder = builder.set_directory(default_folder);
     }
-    let result = builder.pick_file();
-
-    match result {
-        Some(folder_path) => Ok(Some(folder_path)),
-        None => Ok(None),
-    }
+    let result = builder.blocking_pick_file().and_then(|p| p.into_path().ok());
+    Ok(result)
 }
 
 #[tauri::command]
-pub fn is_directory_empty(path: PathBuf) -> Result<bool, rspc::Error> {
+#[specta::specta]
+pub fn is_directory_empty(path: PathBuf) -> Result<bool, RelynxError> {
     let it = std::fs::read_dir(path);
     if it.is_err() {
         return Ok(false);
@@ -111,15 +119,17 @@ pub fn is_directory_empty(path: PathBuf) -> Result<bool, rspc::Error> {
 }
 
 #[tauri::command]
-pub fn update_workspace(workspace: Workspace) -> Result<(), rspc::Error> {
+#[specta::specta]
+pub fn update_workspace(workspace: Workspace) -> Result<(), RelynxError> {
     crate::config::save_workspace(&workspace).map_err(Into::into)
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn add_existing_collections(
     path: PathBuf,
     mut workspace: Workspace,
-) -> Result<AddCollectionsResult, rspc::Error> {
+) -> Result<AddCollectionsResult, RelynxError> {
     let mut collection_config_files: Vec<std::path::PathBuf> = Vec::new();
     for entry in WalkDir::new(&path).into_iter().flatten() {
         if entry.file_type().is_file() {
@@ -217,35 +227,37 @@ pub fn add_existing_collections(
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn load_requests_for_collection(
     collection: Collection,
-) -> Result<LoadRequestsResult, rspc::Error> {
+) -> Result<LoadRequestsResult, RelynxError> {
     dbg!(crate::import::load_requests_for_collection(&collection).map_err(|err| err.into()))
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct ImportPostmanCommandParams {
     pub workspace: Workspace,
     pub import_postman_path: PathBuf,
     pub import_result_path: PathBuf,
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct AddExistingCollectionsParams {
     pub path: PathBuf,
     pub workspace: Workspace,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn import_postman_collection(
     workspace: Workspace,
     import_postman_path: PathBuf,
     import_result_path: PathBuf,
-) -> Result<ImportCollectionResult, rspc::Error> {
+) -> Result<ImportCollectionResult, RelynxError> {
     postman::import(workspace, import_postman_path, import_result_path).map_err(Into::into)
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct ImportJetbrainsHttpFolderParams {
     pub workspace: Workspace,
     pub import_jetbrains_folder: PathBuf,
@@ -253,9 +265,10 @@ pub struct ImportJetbrainsHttpFolderParams {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn import_jetbrains_folder_command(
     params: ImportJetbrainsHttpFolderParams,
-) -> Result<Workspace, rspc::Error> {
+) -> Result<Workspace, RelynxError> {
     let result = import_jetbrains_folder(
         params.workspace,
         params.import_jetbrains_folder,
@@ -265,7 +278,8 @@ pub fn import_jetbrains_folder_command(
 }
 
 #[tauri::command]
-pub fn run_request(mut request_command: RunRequestCommand) -> Result<RequestResult, rspc::Error> {
+#[specta::specta]
+pub fn run_request(mut request_command: RunRequestCommand) -> Result<RequestResult, RelynxError> {
     // @TODO: cookie input file...
     // @TODO: handle intellij redirect options
     let mut client = Client::new(None);
@@ -368,19 +382,20 @@ pub fn run_request(mut request_command: RunRequestCommand) -> Result<RequestResu
     // @TODO: what if it is not utf, what if the result is just binary, then displaying it would
     // not make sense, maybe add an option that you don't want to see the actual result together
     // with the redirect options
+    let response_body_str = String::from_utf8(call.response.body.to_vec()).unwrap_or_default();
+    let response_content_type = call
+        .response
+        .headers
+        .iter()
+        .find(|h| h.key.to_lowercase() == "content-type")
+        .map(|h| h.value.clone());
     let mut request_result = RequestResult {
         id: uuid::Uuid::new_v4().to_string(),
-        result: String::from_utf8(call.response.body.to_vec()).unwrap_or_default(), // @TODO: handle non
-        // utf8 result
+        result: response_body_str.clone(),
         status_code: call.response.status.to_string(),
         // @TODO @CHECK is it secs or millis?
         total_time: call.timings.total.as_secs_f64(), // @TODO check how fine grained this should be
-        content_type: call
-            .response
-            .headers
-            .iter()
-            .find(|h| h.key.to_lowercase() == "content-type")
-            .map(|h| h.value.clone()),
+        content_type: response_content_type.clone(),
         // @TODO: @CHECK why is it f64?
         total_result_size: call.response.body.len() as f64,
         warnings: vec![],
@@ -420,7 +435,8 @@ pub fn run_request(mut request_command: RunRequestCommand) -> Result<RequestResu
 }
 
 #[tauri::command]
-pub fn save_request(command: SaveRequestCommand) -> Result<PathBuf, rspc::Error> {
+#[specta::specta]
+pub fn save_request(command: SaveRequestCommand) -> Result<PathBuf, RelynxError> {
     let SaveRequestCommand {
         requests,
         collection,
@@ -449,7 +465,7 @@ pub fn save_request(command: SaveRequestCommand) -> Result<PathBuf, rspc::Error>
                 "Could not save request as restfilepath: '{}' has no valid parent path.",
                 request.rest_file_path.display()
             );
-            Into::<rspc::Error>::into(RelynxError::SaveRequestError)
+            Into::<RelynxError>::into(RelynxError::SaveRequestError)
         })?;
         let new_path = parent_path.join(new_filename);
 
@@ -489,7 +505,7 @@ pub fn save_request(command: SaveRequestCommand) -> Result<PathBuf, rspc::Error>
             file_model
         );
         log::error!("Serde error: {:?}", err);
-        Into::<rspc::Error>::into(RelynxError::SaveRequestError)
+        Into::<RelynxError>::into(RelynxError::SaveRequestError)
     })?;
 
     if file_path != old_path {
@@ -501,7 +517,7 @@ pub fn save_request(command: SaveRequestCommand) -> Result<PathBuf, rspc::Error>
                 old_path.display()
             );
             log::error!("Io Error: {:?}", err);
-            Into::<rspc::Error>::into(RelynxError::SaveRequestError)
+            Into::<RelynxError>::into(RelynxError::SaveRequestError)
         })?;
     }
 
@@ -509,22 +525,23 @@ pub fn save_request(command: SaveRequestCommand) -> Result<PathBuf, rspc::Error>
 }
 
 #[tauri::command]
-pub fn copy_to_clipboard(string: String) -> Result<(), rspc::Error> {
+#[specta::specta]
+pub fn copy_to_clipboard(string: String) -> Result<(), RelynxError> {
     let context = RELYNX_CONTEXT.lock().unwrap();
     let app_handle = context.app_handle.as_ref().unwrap();
-    let clipboard = &mut app_handle.clipboard_manager();
-    clipboard.write_text(string.clone()).map_err(|err| {
+    app_handle.clipboard().write_text(string.clone()).map_err(|err| {
         log::error!("Could not copy to clipboard, content: {}", string);
         log::error!("Error: {:?}", err);
-        RelynxError::CopyToClipboardError.into()
+        RelynxError::CopyToClipboardError
     })
 }
 
 #[tauri::command]
-pub fn open_folder_native(
-    app_handle: &tauri::AppHandle,
-    check_path: &Path,
-) -> Result<(), rspc::Error> {
+#[specta::specta]
+pub fn open_folder_native(check_path: PathBuf) -> Result<(), RelynxError> {
+    let mutex = RELYNX_CONTEXT.lock().unwrap();
+    let app_handle = mutex.app_handle.as_ref().expect("app handle initialized");
+    let check_path = check_path.as_path();
     // @TODO: we might want to restrict the path to collection folders
     if !check_path.exists() {
         log::error!(
@@ -545,21 +562,19 @@ pub fn open_folder_native(
             RelynxError::OpenFolderNativeError(check_path.to_string_lossy().to_string()).into(),
         );
     }
-    let shell_scope = app_handle.shell_scope();
-
-    match shell::open(&shell_scope, check_path.to_string_lossy(), None) {
-        tauri::api::Result::Ok(_) => Ok(()),
-        tauri::api::Result::Err(_err) => {
+    match app_handle.shell().open(check_path.to_string_lossy(), None) {
+        Ok(_) => Ok(()),
+        Err(_err) => {
             log::error!(
                 "shell::open for open folder not working with path: {}",
                 check_path.display()
             );
-            Err(RelynxError::InvalidOpenPath(check_path.to_string_lossy().to_string()).into())
+            Err(RelynxError::InvalidOpenPath(check_path.to_string_lossy().to_string()))
         }
     }
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct AddRequestNodeParams {
     collection: Collection,
     parent: RequestTreeNode,
@@ -568,7 +583,8 @@ pub struct AddRequestNodeParams {
 }
 
 #[tauri::command]
-pub fn add_request_node(params: AddRequestNodeParams) -> Result<RequestTreeNode, rspc::Error> {
+#[specta::specta]
+pub fn add_request_node(params: AddRequestNodeParams) -> Result<RequestTreeNode, RelynxError> {
     let AddRequestNodeParams {
         collection,
         parent,
@@ -649,7 +665,7 @@ pub fn add_request_node(params: AddRequestNodeParams) -> Result<RequestTreeNode,
     }
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct AddGroupNodeParams {
     collection: Collection,
     parent: RequestTreeNode,
@@ -657,7 +673,8 @@ pub struct AddGroupNodeParams {
 }
 
 #[tauri::command]
-pub fn add_group_node(params: AddGroupNodeParams) -> Result<RequestTreeNode, rspc::Error> {
+#[specta::specta]
+pub fn add_group_node(params: AddGroupNodeParams) -> Result<RequestTreeNode, RelynxError> {
     let folder_name = sanitize_filename_with_options(&params.group_name, DEFAULT_OPTIONS);
 
     if folder_name.is_empty() {
@@ -720,13 +737,13 @@ parent_path.display()
     }
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct ValidateGroupNameParams {
     old_path: PathBuf,
     new_name: String,
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct ValidateGroupNameResult {
     sanitized_name: String,
     new_path: PathBuf,
@@ -734,9 +751,10 @@ pub struct ValidateGroupNameResult {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn validate_group_name(
     params: ValidateGroupNameParams,
-) -> Result<ValidateGroupNameResult, rspc::Error> {
+) -> Result<ValidateGroupNameResult, RelynxError> {
     let ValidateGroupNameParams { old_path, new_name } = params;
 
     let sanitized_name = sanitize_filename_with_options(&new_name, DEFAULT_OPTIONS);
@@ -753,7 +771,7 @@ pub fn validate_group_name(
     })
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug, Clone)]
+#[derive(Serialize, Deserialize, specta::Type, Debug, Clone)]
 pub struct RenameGroupParams {
     collection_path: PathBuf,
     old_path: PathBuf,
@@ -761,7 +779,8 @@ pub struct RenameGroupParams {
 }
 
 #[tauri::command]
-pub fn rename_group(params: RenameGroupParams) -> Result<PathBuf, rspc::Error> {
+#[specta::specta]
+pub fn rename_group(params: RenameGroupParams) -> Result<PathBuf, RelynxError> {
     let RenameGroupParams {
         collection_path,
         old_path,
@@ -782,7 +801,7 @@ pub fn rename_group(params: RenameGroupParams) -> Result<PathBuf, rspc::Error> {
             log::error!("Params: {:?}", params);
             RelynxError::RenameGroupError(new_name.clone())
         })
-        .map_err(Into::<rspc::Error>::into)?;
+        .map_err(Into::<RelynxError>::into)?;
 
     if !(old_path.starts_with(&collection_path) && new_path.starts_with(&collection_path)) {
         log::error!("Old or new path not within collection");
@@ -816,19 +835,20 @@ pub fn rename_group(params: RenameGroupParams) -> Result<PathBuf, rspc::Error> {
             log::error!("IO Error: {:?}", err);
             RelynxError::RenameGroupError(new_name)
         })
-        .map_err(Into::<rspc::Error>::into)?;
+        .map_err(Into::<RelynxError>::into)?;
 
     Ok(new_path)
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct DeleteNodeParams {
     collection: Collection,
     node: RequestTreeNode,
     file_node: Option<RequestTreeNode>,
 }
 #[tauri::command]
-pub fn delete_node(params: DeleteNodeParams) -> Result<(), rspc::Error> {
+#[specta::specta]
+pub fn delete_node(params: DeleteNodeParams) -> Result<(), RelynxError> {
     let collection = params.collection;
     let node = params.node;
 
@@ -879,7 +899,7 @@ pub fn delete_node(params: DeleteNodeParams) -> Result<(), rspc::Error> {
                     file_node.filepath.display()
                 );
                 log::error!("Io Error: {:?}", err);
-                return Err(Into::<rspc::Error>::into(RelynxError::DeleteNodeError));
+                return Err(Into::<RelynxError>::into(RelynxError::DeleteNodeError));
             }
         };
     }
@@ -896,7 +916,7 @@ pub fn delete_node(params: DeleteNodeParams) -> Result<(), rspc::Error> {
     .map_err(|err| {
         log::error!("Could not delete node: {}, err: {}", node.name, err);
         log::error!("Io Error: {:?}", err);
-        Into::<rspc::Error>::into(RelynxError::DeleteNodeError)
+        Into::<RelynxError>::into(RelynxError::DeleteNodeError)
     })?;
 
     let mut collection_config =
@@ -914,24 +934,27 @@ pub fn delete_node(params: DeleteNodeParams) -> Result<(), rspc::Error> {
 }
 
 #[tauri::command]
-pub fn load_environments(collection_path: PathBuf) -> Result<Vec<Environment>, rspc::Error> {
+#[specta::specta]
+pub fn load_environments(collection_path: PathBuf) -> Result<Vec<Environment>, RelynxError> {
     crate::environment::load_environments(collection_path).map_err(Into::into)
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct SaveEnvironmentsParams {
     collection_path: PathBuf,
     environments: Vec<Environment>,
 }
 
 #[tauri::command]
-pub fn save_environments(params: SaveEnvironmentsParams) -> Result<(), rspc::Error> {
+#[specta::specta]
+pub fn save_environments(params: SaveEnvironmentsParams) -> Result<(), RelynxError> {
     crate::environment::save_environments(params.collection_path, params.environments)
         .map_err(Into::into)
 }
 
 #[tauri::command]
-pub fn get_response_filepath(request_path: PathBuf) -> Result<Option<PathBuf>, rspc::Error> {
+#[specta::specta]
+pub fn get_response_filepath(request_path: PathBuf) -> Result<Option<PathBuf>, RelynxError> {
     let request_folder = request_path.parent().ok_or({
         log::error!(
             "Could not resolve response path relative to request. request_path: {}",
@@ -940,11 +963,15 @@ pub fn get_response_filepath(request_path: PathBuf) -> Result<Option<PathBuf>, r
         RelynxError::RelativeResponsePathError
     })?;
 
-    let mut file_dialog_builder = tauri::api::dialog::blocking::FileDialogBuilder::default();
+    let mutex = RELYNX_CONTEXT.lock().unwrap();
+    let app = mutex.app_handle.as_ref().expect("app handle initialized");
+    let mut file_dialog_builder = app.dialog().file();
     if let Some(parent) = request_path.parent() {
         file_dialog_builder = file_dialog_builder.set_directory(parent);
     }
-    let filepath = file_dialog_builder.save_file();
+    let filepath = file_dialog_builder
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok());
     // canceled / none chosen
     if filepath.is_none() {
         return Ok(None);
@@ -963,7 +990,8 @@ pub fn get_response_filepath(request_path: PathBuf) -> Result<Option<PathBuf>, r
 }
 
 #[tauri::command]
-pub fn validate_response_filepath(response_file_path: PathBuf) -> Result<bool, rspc::Error> {
+#[specta::specta]
+pub fn validate_response_filepath(response_file_path: PathBuf) -> Result<bool, RelynxError> {
     // the file path is valid if its parent (folder) exists, the file itself does not need to exist
     // it will be created when a response is saved
     // @TODO: error, use a different one?
@@ -975,9 +1003,10 @@ pub fn validate_response_filepath(response_file_path: PathBuf) -> Result<bool, r
 }
 
 #[tauri::command]
+#[specta::specta]
 /// A folder is hidden if it contains a '.relynxignore' file (constant), then it will not be
 /// displayed as a group
-pub fn hide_group(path: PathBuf) -> Result<(), rspc::Error> {
+pub fn hide_group(path: PathBuf) -> Result<(), RelynxError> {
     if !path.exists() || !path.is_dir() {
         log::error!(
             "Could not hide group, path exists: {}, path is dir: {}",
@@ -992,28 +1021,29 @@ pub fn hide_group(path: PathBuf) -> Result<(), rspc::Error> {
     std::fs::write(ignorefile_path, "").map_err(|err| {
         log::error!("Could not write relynx ignore file for hiding groups to file system!");
         log::error!("Io Error: {:?}", err);
-        Into::<rspc::Error>::into(RelynxError::HideGroupError)
+        Into::<RelynxError>::into(RelynxError::HideGroupError)
     })?;
 
     Ok(())
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct ChooseFileRelativeToParams {
     base_path: PathBuf,
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn choose_file_relative_to(
     params: ChooseFileRelativeToParams,
-) -> Result<Option<PathBuf>, rspc::Error> {
+) -> Result<Option<PathBuf>, RelynxError> {
     let base_path_folder = if params.base_path.is_dir() {
         Some(params.base_path.as_path())
     } else {
         params.base_path.parent().to_owned()
     }
     .unwrap();
-    let chosen_file = select_file(Some(&base_path_folder))?;
+    let chosen_file = select_file(Some(base_path_folder.to_path_buf()))?;
     // nothing chosen, cancelled
     if chosen_file.is_none() {
         return Ok(None);
@@ -1038,22 +1068,26 @@ pub fn choose_file_relative_to(
 }
 
 #[tauri::command]
-pub fn load_license_data_command() -> Result<LicenseData, rspc::Error> {
+#[specta::specta]
+pub fn load_license_data_command() -> Result<LicenseData, RelynxError> {
     license::get_license_data().map_err(Into::into)
 }
 
 #[tauri::command]
-pub fn save_license_data_command(params: &LicenseData) -> Result<(), rspc::Error> {
-    license::save_license_data(params).map_err(Into::into)
+#[specta::specta]
+pub fn save_license_data_command(params: LicenseData) -> Result<(), RelynxError> {
+    license::save_license_data(&params).map_err(Into::into)
 }
 
 #[tauri::command]
-pub fn is_signature_valid(license_data: &LicenseData) -> Result<bool, rspc::Error> {
-    verify_signature(license_data).map_err(Into::into)
+#[specta::specta]
+pub fn is_signature_valid(license_data: LicenseData) -> Result<bool, RelynxError> {
+    verify_signature(&license_data).map_err(Into::into)
 }
 
 #[tauri::command]
-pub fn get_app_environment() -> Result<AppEnvironment, rspc::Error> {
+#[specta::specta]
+pub fn get_app_environment() -> Result<AppEnvironment, RelynxError> {
     if cfg!(debug_assertions) {
         Ok(AppEnvironment::Development)
     } else {
@@ -1062,36 +1096,40 @@ pub fn get_app_environment() -> Result<AppEnvironment, rspc::Error> {
 }
 
 #[tauri::command]
-pub fn get_log_path_command() -> Result<PathBuf, rspc::Error> {
+#[specta::specta]
+pub fn get_log_path_command() -> Result<PathBuf, RelynxError> {
     get_log_filepath().ok_or(RelynxError::LogFolderMissing.into())
 }
 
 #[tauri::command]
-pub fn copy_logfile_content_to_clipboard() -> Result<(), rspc::Error> {
+#[specta::specta]
+pub fn copy_logfile_content_to_clipboard() -> Result<(), RelynxError> {
     let logpath =
-        get_log_filepath().ok_or(Into::<rspc::Error>::into(RelynxError::LogFolderMissing))?;
+        get_log_filepath().ok_or(Into::<RelynxError>::into(RelynxError::LogFolderMissing))?;
     let log_content = std::fs::read_to_string(logpath).map_err(|err| {
         log::error!("Cannot open log file!");
         log::error!("Err: {:?}", err);
-        Into::<rspc::Error>::into(RelynxError::LogFolderMissing)
+        Into::<RelynxError>::into(RelynxError::LogFolderMissing)
     })?;
     copy_to_clipboard(log_content)
 }
 
 #[tauri::command]
-pub fn get_cookie_jar_command(params: GetCookieJarParams) -> Result<CookieJar, rspc::Error> {
+#[specta::specta]
+pub fn get_cookie_jar_command(params: GetCookieJarParams) -> Result<CookieJar, RelynxError> {
     dbg!(
         load_cookie_jar(&CookieJarPath::CollectionFolderPath(params.collection.path))
-            .map_err(Into::<rspc::Error>::into)
+            .map_err(Into::<RelynxError>::into)
     )
 }
 
 #[tauri::command]
-pub fn save_cookie_jar_command(params: SaveCookieJarParams) -> Result<(), rspc::Error> {
+#[specta::specta]
+pub fn save_cookie_jar_command(params: SaveCookieJarParams) -> Result<(), RelynxError> {
     let path = if let Some(ref path) = params.cookie_jar.path {
         CookieJarPath::CookieJarFilePath(path.clone())
     } else {
         CookieJarPath::CollectionFolderPath(params.collection.path)
     };
-    save_cookie_jar(path, &params.cookie_jar).map_err(Into::<rspc::Error>::into)
+    save_cookie_jar(path, &params.cookie_jar).map_err(Into::<RelynxError>::into)
 }

@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use crate::model::{PathOrder, RequestModel, Uuid};
 use crate::sanitize::{sanitize_filename_with_options, Options as SanitizeOptions};
 use http_rest_file::model::{HttpRestFile, HttpRestFileExtension, Request};
-use rspc::Type;
+use specta::Type;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Type, Debug, Default)]

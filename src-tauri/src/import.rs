@@ -1,6 +1,6 @@
 use std::{cell::RefCell, collections::HashMap, fs, path::PathBuf};
 
-use rspc::Type;
+use specta::Type;
 use serde::{Deserialize, Serialize};
 use walkdir::{DirEntry, WalkDir};
 

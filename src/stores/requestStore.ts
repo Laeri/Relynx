@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { Workspace, Collection, Environment, RequestModel, RequestResult, RequestTree } from "../bindings.d";
+import { Workspace, Collection, Environment, RequestModel, RequestResult, RequestTree } from "../bindings";
 import { getUpdateRequestTreeWithRequest } from "../common/treeUtils";
 import { newWorkspace, updatedRequestModel } from "../model/model";
 

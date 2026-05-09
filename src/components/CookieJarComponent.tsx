@@ -158,7 +158,7 @@ export function CookieJarComponent(_props: ComponentProps) {
               <InputText className="cookie-entry" value={cookie.path} onChange={(event) => updateCookiePath(index, event.target.value)} />
               <InputText className="cookie-entry" value={cookie.name} onChange={(event) => updateCookieName(index, event.target.value)} />
               <InputText className="cookie-entry" value={cookie.value} onChange={(event) => updateCookieValue(index, event.target.value)} />
-              <DatePicker className="cookie-entry" dateFormat={"E, dd MMM yyyy HH:mm:ss z"} selected={expiresDate(cookie)} showTimeSelect onChange={(date: Date) => setExpiresDate(index, date)} />
+              <DatePicker className="cookie-entry" dateFormat={"E, dd MMM yyyy HH:mm:ss z"} selected={expiresDate(cookie)} showTimeSelect onChange={(date: Date | null) => { if (date) setExpiresDate(index, date); }} />
               <ActionDropdown className="cookie-entry-actions" styles={{}}>
                 <Button icon={'pi pi-trash'} className={'p-button p-button-text'}
                   label={"Remove"}

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
-use rspc::Type;
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use thiserror::Error;
 
 #[derive(Error, Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Type)]
@@ -133,15 +133,6 @@ pub enum RelynxError {
     UpdateRequestWithCookieJar,
 }
 
-impl From<RelynxError> for rspc::Error {
-    fn from(error: RelynxError) -> Self {
-        rspc::Error::with_cause::<RelynxError>(
-            rspc::ErrorCode::InternalServerError,
-            error.to_string(),
-            error,
-        )
-    }
-}
 
 #[derive(Serialize, Deserialize, Type, Debug, PartialEq)]
 pub struct ParseErrorMsg {

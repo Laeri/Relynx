@@ -34,19 +34,19 @@ fn find_idea_cookie_jar_path(collection_path: &CollectionPath) -> PathBuf {
         .join(COOKIE_JAR_FILENAME)
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, specta::Type, Debug, PartialEq)]
 pub enum CookieJarPath {
     CollectionFolderPath(PathBuf),
     CookieJarFilePath(PathBuf),
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, specta::Type, Debug, PartialEq)]
 pub struct SaveCookieJarParams {
     pub cookie_jar: CookieJar,
     pub collection: Collection,
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, specta::Type, Debug, PartialEq)]
 pub struct GetCookieJarParams {
     pub collection: Collection,
 }

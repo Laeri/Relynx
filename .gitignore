@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Rust build output for the cli/ workspace
+cli/target/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json

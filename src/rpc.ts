@@ -1,200 +1,244 @@
-import { createClient } from '@rspc/client'
-import { TauriTransport } from '@rspc/tauri'
-import { Procedures, Workspace, Collection, AddCollectionsResult, ImportCollectionResult, LoadRequestsResult, RunRequestCommand, RequestResult, RequestModel, SaveRequestCommand, RequestTreeNode, DragAndDropResult, Environment, ValidateGroupNameResult, LicenseData, CookieJar } from './bindings';
-import { catchError } from './common/errorhandling';
-import { CancellationToken } from './model/error';
+import {
+  commands,
+  Workspace,
+  Collection,
+  AddCollectionsResult,
+  ImportCollectionResult,
+  LoadRequestsResult,
+  RunRequestCommand,
+  RequestResult,
+  RequestModel,
+  RequestTreeNode,
+  DragAndDropResult,
+  Environment,
+  ValidateGroupNameResult,
+  LicenseData,
+  CookieJar,
+  RelynxError,
+} from "./bindings";
+import { catchError } from "./common/errorhandling";
+import { CancellationToken } from "./model/error";
 
-export const api = createClient<Procedures>({
-  transport: new TauriTransport()
-})
+// tauri-specta wraps every command in a discriminated union; this helper
+// flattens the success path and rethrows the typed error for the existing
+// `.catch(catchError)` handlers in components to consume unchanged.
+function unwrap<T>(p: Promise<{ status: "ok"; data: T } | { status: "error"; error: RelynxError }>): Promise<T> {
+  return p.then((r) => {
+    if (r.status === "ok") return r.data;
+    throw r.error;
+  });
+}
 
 class Backend {
-
-  constructor() {
-
-  }
-
   loadWorkspace(): Promise<Workspace> {
-    let result = api.query(['load_workspace']);
-    return result;
+    return unwrap(commands.loadWorkspace());
   }
 
   removeCollection(collection: Collection): Promise<Workspace> {
-    return api.query(['remove_collection', collection]);
+    return unwrap(commands.removeCollection(collection));
   }
 
   selectDirectory(onSelect: (directoryPath: string) => void) {
-    api.query(['select_directory']).then((result: string | null) => {
-      if (result) {
-        onSelect(result);
-      }
-    }).catch(catchError);
+    unwrap(commands.selectDirectory())
+      .then((result) => {
+        if (result) onSelect(result);
+      })
+      .catch(catchError);
   }
 
   selectFile(onSelect: (filepath: string) => void) {
-    api.query(['select_file']).then((result: string | null) => {
-      if (result) {
-        onSelect(result);
-      }
+    unwrap(commands.selectFile(null)).then((result) => {
+      if (result) onSelect(result);
     });
-
   }
 
   is_directory_empty(path: string): Promise<boolean> {
-    return api.query(['is_directory_empty', path]);
+    return unwrap(commands.isDirectoryEmpty(path));
   }
 
   updateWorkspace(workspace: Workspace): Promise<null> {
-    return api.query(['update_workspace', workspace]);
+    return unwrap(commands.updateWorkspace(workspace)) as unknown as Promise<null>;
   }
 
   addExistingCollections(path: string, workspace: Workspace): Promise<AddCollectionsResult> {
-    return api.query(['add_existing_collections', { path, workspace }]);
+    return unwrap(commands.addExistingCollections(path, workspace));
   }
 
   loadRequestsForCollection(collection: Collection): Promise<LoadRequestsResult> {
-    return api.query(['load_requests_for_collection', collection])
+    return unwrap(commands.loadRequestsForCollection(collection));
   }
 
   loadEnvironments(collectionPath: string): Promise<Environment[]> {
-    return api.query(['load_environments', collectionPath]);
+    return unwrap(commands.loadEnvironments(collectionPath));
   }
 
   saveEnvironments(collection: Collection, environments: Environment[]): Promise<null> {
-    return api.query(['save_environments', { collection_path: collection.path, environments: environments }]);
+    return unwrap(
+      commands.saveEnvironments({ collection_path: collection.path, environments })
+    ) as unknown as Promise<null>;
   }
 
-  importPostmanCollection(workspace: Workspace, import_postman_path: string, import_result_path: string): Promise<ImportCollectionResult> {
-    return api.query(['import_postman_collection', { workspace, import_postman_path, import_result_path }]);
+  importPostmanCollection(
+    workspace: Workspace,
+    import_postman_path: string,
+    import_result_path: string
+  ): Promise<ImportCollectionResult> {
+    return unwrap(
+      commands.importPostmanCollection(workspace, import_postman_path, import_result_path)
+    );
   }
 
-  importJetbrainsFolder(workspace: Workspace, import_jetbrains_folder: string, collection_name: string): Promise<Workspace> {
-    let result = api.query(['import_jetbrains_folder', { workspace, import_jetbrains_folder, collection_name }]);
-    return result;
+  importJetbrainsFolder(
+    workspace: Workspace,
+    import_jetbrains_folder: string,
+    collection_name: string
+  ): Promise<Workspace> {
+    return unwrap(
+      commands.importJetbrainsFolderCommand({ workspace, import_jetbrains_folder, collection_name })
+    );
   }
 
   runRequest(runRequestCommand: RunRequestCommand, cancellationToken: CancellationToken): Promise<RequestResult> {
     return new Promise((resolve, reject) => {
-      if (cancellationToken.cancelled) {
-        return
-      }
-      api.query(['run_request', runRequestCommand]).then((result: RequestResult) => {
-        if (cancellationToken.cancelled) {
-          return
-        }
-        resolve(result);
-      }).catch((cancel_val: any) => {
-        if (cancellationToken.cancelled) {
-          return
-        }
-        reject(cancel_val)
-      });
+      if (cancellationToken.cancelled) return;
+      unwrap(commands.runRequest(runRequestCommand))
+        .then((result) => {
+          if (cancellationToken.cancelled) return;
+          resolve(result);
+        })
+        .catch((cancel_val: unknown) => {
+          if (cancellationToken.cancelled) return;
+          reject(cancel_val);
+        });
     });
   }
 
   getResponseFilepath(request_path: string, onSelected: (request_path: string) => void) {
-    api.query(['get_response_filepath', request_path]).then((result: string | null) => {
-      if (result) {
-        onSelected(result);
-      }
-    }).catch(catchError);
+    unwrap(commands.getResponseFilepath(request_path))
+      .then((result) => {
+        if (result) onSelected(result);
+      })
+      .catch(catchError);
   }
 
   validateResponseFilepath(filepath: string): Promise<boolean> {
-    return api.query(['validate_response_filepath', filepath])
+    return unwrap(commands.validateResponseFilepath(filepath));
   }
 
   saveRequest(requests: RequestModel[], collection: Collection, oldName: string): Promise<string> {
-    let command: SaveRequestCommand = { requests: requests, collection: collection, old_name: oldName };
-    return api.query(['save_request', command]);
+    return unwrap(commands.saveRequest({ requests, collection, old_name: oldName }));
   }
 
   copyToClipboard(value: string): Promise<null> {
-    return api.query(['copy_to_clipboard', value]);
+    return unwrap(commands.copyToClipboard(value)) as unknown as Promise<null>;
   }
 
   openFolderNative(path: string): Promise<null> {
-    return api.query(['open_folder_native', path]);
+    return unwrap(commands.openFolderNative(path)) as unknown as Promise<null>;
   }
 
-  addRequestNode(collection: Collection, parent: RequestTreeNode, request_name: string, requestsInSameFile: RequestModel[]): Promise<RequestTreeNode> {
-    let result = api.query(['add_request_node', { collection: collection, parent: parent, request_name: request_name, requests_in_same_file: requestsInSameFile }]);
-    return result;
+  addRequestNode(
+    collection: Collection,
+    parent: RequestTreeNode,
+    request_name: string,
+    requestsInSameFile: RequestModel[]
+  ): Promise<RequestTreeNode> {
+    return unwrap(
+      commands.addRequestNode({ collection, parent, request_name, requests_in_same_file: requestsInSameFile })
+    );
   }
 
   addGroupNode(collection: Collection, parent: RequestTreeNode, groupName: string): Promise<RequestTreeNode> {
-    let result = api.query(['add_group_node', { collection: collection, parent: parent, group_name: groupName }]);
-    return result;
+    return unwrap(commands.addGroupNode({ collection, parent, group_name: groupName }));
   }
 
   validateGroupName(old_path: string, new_name: string): Promise<ValidateGroupNameResult> {
-    return api.query(['validate_group_name', { old_path: old_path, new_name: new_name }]);
+    return unwrap(commands.validateGroupName({ old_path, new_name }));
   }
 
-  // returns new path
   renameGroup(collection_path: string, old_path: string, new_name: string): Promise<string> {
-    return api.query(['rename_group', { collection_path: collection_path, old_path: old_path, new_name: new_name }]);
+    return unwrap(commands.renameGroup({ collection_path, old_path, new_name }));
   }
 
   deleteNode(collection: Collection, node: RequestTreeNode, fileNode: RequestTreeNode | null): Promise<null> {
-    return api.query(['delete_node', { collection: collection, node: node, file_node: fileNode }]);
+    return unwrap(
+      commands.deleteNode({ collection, node, file_node: fileNode })
+    ) as unknown as Promise<null>;
   }
 
-  dragAndDrop(collection: Collection, dragNodeParent: RequestTreeNode, dragNode: RequestTreeNode, dropNode: RequestTreeNode, dropIndex: number): Promise<DragAndDropResult> {
-    let result = api.query(['drag_and_drop', { collection: collection, drag_node_parent: dragNodeParent, drag_node: dragNode, drop_node: dropNode, drop_index: dropIndex }]);
-    return result;
+  dragAndDrop(
+    collection: Collection,
+    dragNodeParent: RequestTreeNode,
+    dragNode: RequestTreeNode,
+    dropNode: RequestTreeNode,
+    dropIndex: number
+  ): Promise<DragAndDropResult> {
+    return unwrap(
+      commands.dragAndDrop({
+        collection,
+        drag_node_parent: dragNodeParent,
+        drag_node: dragNode,
+        drop_node: dropNode,
+        drop_index: dropIndex,
+      })
+    );
   }
 
-  // collection *Collection, dragNode *RequestTreeNode, dropNode *RequestTreeNode, dropIndex int
-  reorderNodesWithinParent(collection: Collection, dragNode: RequestTreeNode, dropNode: RequestTreeNode, dropIndex: number): Promise<RequestTreeNode> {
-    let result = api.query(['reorder_nodes_within_parent', { collection: collection, drag_node: dragNode, drop_node: dropNode, drop_index: dropIndex }]);
-    return result;
+  reorderNodesWithinParent(
+    collection: Collection,
+    dragNode: RequestTreeNode,
+    dropNode: RequestTreeNode,
+    dropIndex: number
+  ): Promise<RequestTreeNode> {
+    return unwrap(
+      commands.reorderNodesWithinParent({
+        collection,
+        drag_node: dragNode,
+        drop_node: dropNode,
+        drop_index: dropIndex,
+      })
+    );
   }
 
-  // collection *Collection, dragNode *RequestTreeNode, dropNode *RequestTreeNode, dropIndex int
   hideGroup(path: string): Promise<null> {
-    return api.query(['hide_group', path]);
+    return unwrap(commands.hideGroup(path)) as unknown as Promise<null>;
   }
 
   chooseFileRelativeTo(base_path: string, onSelect: (path: string) => void) {
-    api.query(['choose_file_relative_to', { base_path: base_path }]).then((result: string | null) => {
-      if (result) {
-        onSelect(result);
-      }
-    }).catch(catchError);
+    unwrap(commands.chooseFileRelativeTo({ base_path }))
+      .then((result) => {
+        if (result) onSelect(result);
+      })
+      .catch(catchError);
   }
 
   loadLicenseData(): Promise<LicenseData> {
-    return api.query(['load_license_data']);
+    return unwrap(commands.loadLicenseDataCommand());
   }
 
   saveLicenseData(licenseData: LicenseData): Promise<null> {
-    return api.mutation(['save_license_data', licenseData]);
+    return unwrap(commands.saveLicenseDataCommand(licenseData)) as unknown as Promise<null>;
   }
 
   isSignatureValid(licenseData: LicenseData): Promise<boolean> {
-    return api.query(['is_signature_valid', licenseData]);
+    return unwrap(commands.isSignatureValid(licenseData));
   }
 
   get_log_path(): Promise<string> {
-    return api.query(['get_log_path']);
+    return unwrap(commands.getLogPathCommand());
   }
 
   copy_logfile_content_to_clipboard(): Promise<null> {
-    return api.query(['copy_logfile_content_to_clipboard'])
+    return unwrap(commands.copyLogfileContentToClipboard()) as unknown as Promise<null>;
   }
 
   get_cookie_jar(collection: Collection): Promise<CookieJar> {
-    return api.query(['get_cookie_jar', { collection: collection }])
+    return unwrap(commands.getCookieJarCommand({ collection }));
   }
 
   save_cookie_jar(collection: Collection, cookie_jar: CookieJar): Promise<null> {
-    return api.mutation(['save_cookie_jar', { collection: collection, cookie_jar: cookie_jar }])
+    return unwrap(commands.saveCookieJarCommand({ collection, cookie_jar })) as unknown as Promise<null>;
   }
-
 }
 
-
 export const backend = new Backend();
-
-

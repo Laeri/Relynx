@@ -39,8 +39,7 @@ export function KeyValueRow(props: ComponentProps) {
   }
 
   const handleItemSelected = (suggestion: EnvironmentVariable | EnvironmentSecret) => {
-    // @ts-ignore
-    let cursorPos = inputRef?.current?.selectionStart;
+    let cursorPos = inputRef?.current?.selectionStart ?? 0;
     let newValue = props.valueProperty.substring(0, cursorPos - triggerKeySequence.length)
       + "{{" + suggestion.name + "}}"
       + props.valueProperty.substring(cursorPos);

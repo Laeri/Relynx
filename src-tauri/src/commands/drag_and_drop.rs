@@ -8,7 +8,7 @@ use http_rest_file::model::*;
 use http_rest_file::Serializer;
 use std::path::PathBuf;
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct DragAndDropParams {
     collection: Collection,
     drag_node_parent: RequestTreeNode,
@@ -17,7 +17,7 @@ pub struct DragAndDropParams {
     drop_index: u32,
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct DragAndDropResult {
     // @TODO
     new_drop_node: RequestTreeNode,
@@ -25,8 +25,9 @@ pub struct DragAndDropResult {
 }
 
 #[tauri::command]
-pub fn drag_and_drop(params: DragAndDropParams) -> Result<DragAndDropResult, rspc::Error> {
-    dd_check_preconditions(&params).map_err(Into::<rspc::Error>::into)?;
+#[specta::specta]
+pub fn drag_and_drop(params: DragAndDropParams) -> Result<DragAndDropResult, RelynxError> {
+    dd_check_preconditions(&params).map_err(Into::<RelynxError>::into)?;
 
     let DragAndDropParams {
         collection,
@@ -65,7 +66,7 @@ pub fn drag_and_drop(params: DragAndDropParams) -> Result<DragAndDropResult, rsp
                 drag_node.filepath.to_string_lossy(),
                 new_path.to_string_lossy()
             );
-            Into::<rspc::Error>::into(RelynxError::DragAndDropGeneral)
+            Into::<RelynxError>::into(RelynxError::DragAndDropGeneral)
         })?;
         new_path
     } else {
@@ -73,12 +74,12 @@ pub fn drag_and_drop(params: DragAndDropParams) -> Result<DragAndDropResult, rsp
         // either we drag from a file group or we drag into a file group
         // create at new location
         let new_path = dd_create_new_location(&mut drag_node, &mut drop_node)
-            .map_err(Into::<rspc::Error>::into)?;
+            .map_err(Into::<RelynxError>::into)?;
         // Remove old file
         // If the parents drag node was a file group we need to remove the file from the group and
         // resave the group. If it was a single request we need to remove the old file
         dd_remove_old_location(&drag_node, &mut drag_node_parent)
-            .map_err(Into::<rspc::Error>::into)?;
+            .map_err(Into::<RelynxError>::into)?;
         new_path
     };
 
@@ -285,7 +286,7 @@ fn dd_remove_old_location(
     }
 }
 
-#[derive(Serialize, Deserialize, rspc::Type, Debug)]
+#[derive(Serialize, Deserialize, specta::Type, Debug)]
 pub struct ReorderNodesParams {
     // @TODO
     collection: Collection,
@@ -297,9 +298,10 @@ pub struct ReorderNodesParams {
 }
 
 #[tauri::command]
+#[specta::specta]
 pub fn reorder_nodes_within_parent(
     params: ReorderNodesParams,
-) -> Result<RequestTreeNode, rspc::Error> {
+) -> Result<RequestTreeNode, RelynxError> {
     let ReorderNodesParams {
         collection,
         drag_node,

@@ -24,21 +24,14 @@ use commands::{
     load_workspace, open_folder_native, remove_collection, rename_group,
     reorder_nodes_within_parent, run_request, save_cookie_jar_command, save_environments,
     save_license_data_command, save_request, select_directory, select_file, update_workspace,
-    validate_group_name, validate_response_filepath, AddExistingCollectionsParams,
-    AddGroupNodeParams, AddRequestNodeParams, ChooseFileRelativeToParams, DeleteNodeParams,
-    DragAndDropParams, ImportJetbrainsHttpFolderParams, ImportPostmanCommandParams,
-    RenameGroupParams, ReorderNodesParams, SaveEnvironmentsParams, ValidateGroupNameParams,
-    RELYNX_CONTEXT,
+    validate_group_name, validate_response_filepath, RELYNX_CONTEXT,
 };
 use config::get_data_dir;
-use cookie_jar::{GetCookieJarParams, SaveCookieJarParams};
-use license::LicenseData;
 use log::LevelFilter;
-use model::{Collection, RunRequestCommand, SaveRequestCommand, Workspace};
-use rspc::Router;
-use std::{path::PathBuf, sync::Arc};
+use specta_typescript::Typescript;
 use tauri::Manager;
-use tauri_plugin_log::LogTarget;
+use tauri_plugin_log::{Target, TargetKind};
+use tauri_specta::{collect_commands, Builder as SpectaBuilder};
 
 static mut LICENSE_PUB_KEY: String = String::new();
 static mut LICENSE_PRIV_KEY: String = String::new();
@@ -56,153 +49,90 @@ pub fn get_license_priv_key() -> String {
     unsafe { LICENSE_PRIV_KEY.clone() }
 }
 
-fn router() -> Arc<Router> {
-    let router =
-        Router::new()
-            // change the bindings filename to your liking
-            .config(rspc::Config::new().export_ts_bindings("../src/bindings.d.ts"))
-            //.query("greet", |t| t(|_, name: String| greet(&name)))
-            .query("load_workspace", |t| t(|_, ()| load_workspace()))
-            .query("remove_collection", |t| {
-                t(|_, collection: Collection| remove_collection(collection))
-            })
-            .query("select_directory", |t| t(|_, ()| select_directory()))
-            .query("select_file", |t| t(|_, ()| select_file(None)))
-            .query("is_directory_empty", |t| {
-                t(|_, path: PathBuf| is_directory_empty(path))
-            })
-            .query("update_workspace", |t| {
-                t(|_, workspace: Workspace| update_workspace(workspace))
-            })
-            .query("add_existing_collections", |t| {
-                t(|_, params: AddExistingCollectionsParams| {
-                    add_existing_collections(params.path, params.workspace)
-                })
-            })
-            .query("load_requests_for_collection", |t| {
-                t(|_, collection: Collection| load_requests_for_collection(collection))
-            })
-            .query("import_postman_collection", |t| {
-                t(|_, params: ImportPostmanCommandParams| {
-                    import_postman_collection(
-                        params.workspace,
-                        params.import_postman_path,
-                        params.import_result_path,
-                    )
-                })
-            })
-            .query("import_jetbrains_folder", |t| {
-                t(|_, params: ImportJetbrainsHttpFolderParams| {
-                    import_jetbrains_folder_command(params)
-                })
-            })
-            .query("run_request", |t| {
-                t(|_, command: RunRequestCommand| run_request(command))
-            })
-            .query("save_request", |t| {
-                t(|_, command: SaveRequestCommand| save_request(command))
-            })
-            .query("copy_to_clipboard", |t| {
-                t(|_, string: String| copy_to_clipboard(string))
-            })
-            .query("open_folder_native", |t| {
-                t(|_, path: PathBuf| {
-                    let mutex = RELYNX_CONTEXT.lock().unwrap();
-                    let handle = mutex.app_handle.as_ref().unwrap();
-                    open_folder_native(handle, &path)
-                })
-            })
-            .query("add_request_node", |t| {
-                t(|_, params: AddRequestNodeParams| add_request_node(params))
-            })
-            .query("add_group_node", |t| {
-                t(|_, params: AddGroupNodeParams| add_group_node(params))
-            })
-            .query("delete_node", |t| {
-                t(|_, params: DeleteNodeParams| delete_node(params))
-            })
-            .query("drag_and_drop", |t| {
-                t(|_, params: DragAndDropParams| drag_and_drop(params))
-            })
-            .query("reorder_nodes_within_parent", |t| {
-                t(|_, params: ReorderNodesParams| reorder_nodes_within_parent(params))
-            })
-            .query("load_environments", |t| {
-                t(|_, collection_path: PathBuf| load_environments(collection_path))
-            })
-            .query("save_environments", |t| {
-                t(|_, params: SaveEnvironmentsParams| save_environments(params))
-            })
-            .query("get_response_filepath", |t| {
-                t(|_, params: PathBuf| get_response_filepath(params))
-            })
-            .query("validate_response_filepath", |t| {
-                t(|_, params: PathBuf| validate_response_filepath(params))
-            })
-            .query("validate_group_name", |t| {
-                t(|_, params: ValidateGroupNameParams| validate_group_name(params))
-            })
-            .query("rename_group", |t| {
-                t(|_, params: RenameGroupParams| rename_group(params))
-            })
-            .query("hide_group", |t| t(|_, params: PathBuf| hide_group(params)))
-            .query("choose_file_relative_to", |t| {
-                t(|_, params: ChooseFileRelativeToParams| choose_file_relative_to(params))
-            })
-            .query("load_license_data", |t| {
-                t(|_, ()| load_license_data_command())
-            })
-            .mutation("save_license_data", |t| {
-                t(|_, params: LicenseData| save_license_data_command(&params))
-            })
-            .query("is_signature_valid", |t| {
-                t(|_, params: LicenseData| is_signature_valid(&params))
-            })
-            .query("get_app_environment", |t| t(|_, ()| get_app_environment()))
-            .query("get_log_path", |t| t(|_, ()| get_log_path_command()))
-            .query("copy_logfile_content_to_clipboard", |t| {
-                t(|_, ()| copy_logfile_content_to_clipboard())
-            })
-            .query("get_cookie_jar", |t| {
-                t(|_, params: GetCookieJarParams| get_cookie_jar_command(params))
-            })
-            .mutation("save_cookie_jar", |t| {
-                t(|_, params: SaveCookieJarParams| save_cookie_jar_command(params))
-            })
-            .build();
-    Arc::new(router)
+fn build_specta() -> SpectaBuilder<tauri::Wry> {
+    SpectaBuilder::<tauri::Wry>::new().commands(collect_commands![
+        load_workspace,
+        remove_collection,
+        select_directory,
+        select_file,
+        is_directory_empty,
+        update_workspace,
+        add_existing_collections,
+        load_requests_for_collection,
+        import_postman_collection,
+        import_jetbrains_folder_command,
+        run_request,
+        save_request,
+        copy_to_clipboard,
+        open_folder_native,
+        add_request_node,
+        add_group_node,
+        delete_node,
+        drag_and_drop,
+        reorder_nodes_within_parent,
+        load_environments,
+        save_environments,
+        get_response_filepath,
+        validate_response_filepath,
+        validate_group_name,
+        rename_group,
+        hide_group,
+        choose_file_relative_to,
+        load_license_data_command,
+        save_license_data_command,
+        is_signature_valid,
+        get_app_environment,
+        get_log_path_command,
+        copy_logfile_content_to_clipboard,
+        get_cookie_jar_command,
+        save_cookie_jar_command,
+    ])
 }
 
 fn main() {
-    let rt = tokio::runtime::Runtime::new().unwrap();
-    let _guard = rt.enter();
     let context = tauri::generate_context!();
-    let app_builder = tauri::Builder::default();
+
+    let specta_builder = build_specta();
+
+    #[cfg(debug_assertions)]
+    specta_builder
+        .export(Typescript::default(), "../src/bindings.ts")
+        .expect("Failed to export typescript bindings");
+
     let log_level_filter = if cfg!(debug_assertions) {
         LevelFilter::Trace
     } else {
         LevelFilter::Info
     };
     let log_dir = get_data_dir().map(|dir| dir.join("logs"));
-    let mut log_targets = vec![LogTarget::Stdout];
-    if let Some(log_dir) = log_dir {
-        log_targets = vec![LogTarget::Folder(log_dir), LogTarget::Stdout];
-    }
-    let app = app_builder
-        .plugin(rspc::integrations::tauri::plugin(router(), || {}))
+    let log_targets: Vec<Target> = match log_dir {
+        Some(dir) => vec![
+            Target::new(TargetKind::Stdout),
+            Target::new(TargetKind::Folder {
+                path: dir,
+                file_name: None,
+            }),
+        ],
+        None => vec![Target::new(TargetKind::Stdout)],
+    };
+
+    let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_log::Builder::default()
                 .targets(log_targets)
                 .level(log_level_filter)
                 .build(),
         )
+        .plugin(tauri_plugin_shell::init())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .invoke_handler(specta_builder.invoke_handler())
         .build(context)
         .expect("error while running tauri application");
 
-    // @TODO: This is a workaround to access app_handle within router. Maybe with later rspc version we
-    // can do this (https://github.com/oscartbeaumont/rspc/issues/163)
     let mut data = RELYNX_CONTEXT.lock().unwrap();
-    data.app_handle = Some(app.app_handle());
+    data.app_handle = Some(app.handle().clone());
     std::mem::drop(data);
 
     let pub_key_path = if cfg!(debug_assertions) {
@@ -211,14 +141,28 @@ fn main() {
         "resources/prod.pub_key.pem"
     };
     let settings_resource_path = app
-        .path_resolver()
-        .resolve_resource(pub_key_path)
+        .path()
+        .resolve(pub_key_path, tauri::path::BaseDirectory::Resource)
         .expect("failed to resolve resource for public key");
-    let content = std::fs::read_to_string(settings_resource_path).unwrap_or(String::new());
+    let content = std::fs::read_to_string(settings_resource_path).unwrap_or_default();
     unsafe {
         LICENSE_PUB_KEY = content;
     }
 
-    //
     app.run(|_, _| {});
+}
+
+#[cfg(test)]
+mod export_tests {
+    use super::*;
+
+    /// Re-runs the tauri-specta typescript export to keep `src/bindings.ts`
+    /// in sync without launching the GUI. Run with:
+    ///     cargo test --bin relynx export_bindings
+    #[test]
+    fn export_bindings() {
+        build_specta()
+            .export(Typescript::default(), "../src/bindings.ts")
+            .expect("export bindings");
+    }
 }

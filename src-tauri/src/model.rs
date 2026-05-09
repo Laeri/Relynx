@@ -10,7 +10,7 @@ use http_rest_file::model::{
     Request, RequestBody as HttpRestFileBody, RequestLine, RequestSettings, ResponseHandler,
     SaveResponse as RestFileSaveResponse, UrlEncodedParam, WithDefault,
 };
-use rspc::Type;
+use specta::Type;
 use serde::{Deserialize, Serialize};
 use typed_path::{UnixEncoding, UnixPathBuf, WindowsEncoding};
 
